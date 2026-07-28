@@ -8,10 +8,12 @@
 ;
 ; Features:
 ;   - TURZX path auto-detection (registry + common paths + browse)
+;   - Display type selection (Lian Li 8.8" A088 vs natively supported display)
 ;   - .NET Framework 4.8 check
 ;   - Admin privileges required
 ;   - Optional Start Menu shortcut for SensorConfig
 ;   - Optional Desktop shortcut for TurzxPatcher
+;   - Optional Windows autostart (with correct flags based on display type)
 ;
 ; Build:  powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ; Manual: ISCC.exe installer\TurzxPatcher.iss
@@ -75,12 +77,12 @@ Source: "build\SensorConfig\*"; DestDir: "{app}\SensorConfig"; Components: senso
 ; Start Menu: SensorConfig
 Name: "{group}\SensorConfig"; Filename: "{app}\SensorConfig\SensorConfig.exe"; Components: sensorbridge; Tasks: startmenu
 Name: "{group}\Uninstall TurzxSensorBridge"; Filename: "{uninstallexe}"
-; Desktop: TurzxPatcher (in TURZX dir)
-Name: "{commondesktop}\TurzxPatcher"; Filename: "{code:GetTurzxDir}\TurzxPatcher.exe"; Components: patcher; Tasks: desktopicon
+; Desktop: TurzxPatcher (in TURZX dir) — with --no-a088 if sensor-only mode
+Name: "{commondesktop}\TurzxPatcher"; Filename: "{code:GetTurzxDir}\TurzxPatcher.exe"; Parameters: "{code:GetA088Flag}"; Components: patcher; Tasks: desktopicon
 
 [Run]
-; Launch TurzxPatcher after install (optional checkbox)
-Filename: "{code:GetTurzxDir}\TurzxPatcher.exe"; Description: "Launch TurzxPatcher now"; Flags: postinstall nowait skipifsilent runascurrentuser
+; Launch TurzxPatcher after install (optional checkbox) — with --no-a088 if sensor-only mode
+Filename: "{code:GetTurzxDir}\TurzxPatcher.exe"; Parameters: "{code:GetA088Flag}"; Description: "Launch TurzxPatcher now"; Flags: postinstall nowait skipifsilent runascurrentuser
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\SensorConfig"
@@ -107,6 +109,7 @@ end;
 // ---------------------------------------------------------------------------
 var
   TurzxDirPage: TInputDirWizardPage;
+  DisplayTypePage: TInputOptionWizardPage;
 
 function FindTurzxDir: String;
 var
@@ -182,6 +185,27 @@ begin
     '');
   TurzxDirPage.Add('');
   TurzxDirPage.Values[0] := detectedDir;
+
+  // Display type selection page (after TURZX dir, before components)
+  DisplayTypePage := CreateInputOptionPage(TurzxDirPage.ID,
+    'Select Display Type',
+    'Choose your display type to configure TurzxPatcher correctly.',
+    'Which display are you using?',
+    True,
+    False);
+  DisplayTypePage.Add('Lian Li 8.8" Universal Screen (A088) — applies display patch + loads plugins');
+  DisplayTypePage.Add('Natively supported TURZX display — skips display patch, loads plugins only (e.g. custom sensors)');
+  DisplayTypePage.SelectedValueIndex := 0;  // Default: A088
+end;
+
+// Returns '--no-a088' if the user selected a natively supported display,
+// empty string otherwise. Used in [Icons] Parameters and [Run] Parameters.
+function GetA088Flag(Param: String): String;
+begin
+  if Assigned(DisplayTypePage) and (DisplayTypePage.SelectedValueIndex = 1) then
+    Result := '--no-a088'
+  else
+    Result := '';
 end;
 
 function GetTurzxDir(Param: String): String;
@@ -202,9 +226,17 @@ begin
 end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  DisplayInfo: String;
 begin
+  if Assigned(DisplayTypePage) and (DisplayTypePage.SelectedValueIndex = 1) then
+    DisplayInfo := 'Display type:' + Space + 'Natively supported (sensor-only mode)' + NewLine
+  else
+    DisplayInfo := 'Display type:' + Space + 'Lian Li 8.8" Universal Screen (A088)' + NewLine;
+
   Result := MemoTypeInfo + MemoComponentsInfo + NewLine +
-            'TURZX directory:' + Space + GetTurzxDir('') + NewLine + NewLine +
+            'TURZX directory:' + Space + GetTurzxDir('') + NewLine +
+            DisplayInfo + NewLine +
             MemoGroupInfo + MemoTasksInfo;
 end;
 
@@ -214,12 +246,17 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   runValue: String;
+  a088Flag: String;
 begin
   if CurStep = ssPostInstall then
   begin
     if WizardIsTaskSelected('autostart') then
     begin
-      runValue := '"' + GetTurzxDir('') + '\TurzxPatcher.exe" --worker "' + GetTurzxDir('') + '"';
+      a088Flag := GetA088Flag('');
+      if a088Flag <> '' then
+        runValue := '"' + GetTurzxDir('') + '\TurzxPatcher.exe" --worker "' + GetTurzxDir('') + '" ' + a088Flag
+      else
+        runValue := '"' + GetTurzxDir('') + '\TurzxPatcher.exe" --worker "' + GetTurzxDir('') + '"';
       RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'TurzxPatcher', runValue);
     end;
   end;
