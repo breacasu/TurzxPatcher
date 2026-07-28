@@ -5,6 +5,7 @@
     <UseWPF>true</UseWPF>
     <PlatformTarget>x64</PlatformTarget>
     <ApplicationIcon>icon.ico</ApplicationIcon>
+    <Version>2.3.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.ServiceProcess" />
