@@ -30,15 +30,23 @@ That's where TurzxPatcher comes in: it patches the device detection at runtime �
 
 ## Installation
 
-### Option A: Installer (recommended)
+### Option A: Combined Installer (recommended)
 
-Download `TurzxPatcherSetup-*.exe` from the [releases page](https://github.com/breacasu/TurzxPatcher/releases). The installer:
+Download `TurzxPatcherSetup-*.exe` from the [TurzxSensorBridge releases page](https://github.com/breacasu/TurzxSensorBridge/releases). The installer bundles TurzxPatcher + TurzxSensorBridge together:
 
 - Auto-detects your TURZX installation directory (or you can browse)
-- Copies TurzxPatcher and all plugins into the TURZX directory
+- Copies TurzxPatcher and all plugins (including sensor support) into the TURZX directory
+- Installs SensorConfig with a Start Menu shortcut
 - Optionally offers a Windows autostart entry
 
-### Option B: Manual
+### Option B: Standalone (TurzxPatcher only)
+
+Download `TurzxPatcher-*.zip` from the [TurzxPatcher releases page](https://github.com/breacasu/TurzxPatcher/releases) if you only need the display patch without custom sensor support:
+
+1. Extract `TurzxPatcher.exe` into the folder where `TURZX.exe` lives.
+2. Run `TurzxPatcher.exe` as Administrator (right-click → "Run as administrator").
+
+### Option C: Manual (from source)
 
 1. Copy `TurzxPatcher.exe` into the folder where `TURZX.exe` lives.
 2. Run `TurzxPatcher.exe` as Administrator (right-click → "Run as administrator").
