@@ -17,7 +17,8 @@ namespace TurzxPatcher
             if (args.Length > 0 && args[0] == "--worker")
             {
                 string dir = args.Length > 1 ? args[1] : Directory.GetCurrentDirectory();
-                RunWorker(dir);
+                bool skipA088 = args.Any(a => a == "--no-a088");
+                RunWorker(dir, skipA088);
                 return;
             }
 
@@ -27,21 +28,30 @@ namespace TurzxPatcher
                 return;
             }
 
-            // Terminate L-Connect processes to prevent conflicts
-            TerminateLianLiProcesses();
+            bool noA088 = args.Contains("--no-a088");
 
-            string turzxDir = null;
-
-            if (args.Length > 0 && args[0] == "--dir" && args.Length > 1)
-            {
-                turzxDir = Path.GetFullPath(args[1]);
-            }
-            else if (args.Length > 0 && args[0] == "--help")
+            if (args.Contains("--help"))
             {
                 PrintHelp();
                 return;
             }
-            else
+
+            if (!noA088)
+                TerminateLianLiProcesses();
+
+            string turzxDir = null;
+
+            // Parse --dir and --no-a088 flags
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "--dir" && i + 1 < args.Length)
+                {
+                    turzxDir = Path.GetFullPath(args[i + 1]);
+                    i++;
+                }
+            }
+
+            if (turzxDir == null)
             {
                 string selfDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
                 if (File.Exists(Path.Combine(selfDir, "TURZX.exe")))
@@ -78,7 +88,7 @@ namespace TurzxPatcher
             var psi = new ProcessStartInfo
             {
                 FileName = targetPath,
-                Arguments = "--worker \"" + turzxDir + "\"",
+                Arguments = "--worker \"" + turzxDir + "\"" + (noA088 ? " --no-a088" : ""),
                 WorkingDirectory = turzxDir,
                 UseShellExecute = false
             };
@@ -96,8 +106,14 @@ namespace TurzxPatcher
             Console.WriteLine("  (place TurzxPatcher.exe next to TURZX.exe, then just double-click)");
             Console.WriteLine("    Auto-detects TURZX.exe in its own directory.");
             Console.WriteLine();
+            Console.WriteLine("  TurzxPatcher.exe --no-a088");
+            Console.WriteLine("    Skip A088 display patch — for users with a natively supported TURZX");
+            Console.WriteLine("    display who only need plugin support (e.g. custom sensors).");
+            Console.WriteLine("    Can be combined with --dir: --no-a088 --dir \"C:\\Path\\To\\TURZX\"");
+            Console.WriteLine();
             Console.WriteLine("  TurzxPatcher.exe --autostart on --dir \"C:\\Path\\To\\TURZX\"");
             Console.WriteLine("    Register TurzxPatcher for Windows autostart (HKCU Run).");
+            Console.WriteLine("    Add --no-a088 to register in sensor-only mode.");
             Console.WriteLine();
             Console.WriteLine("  TurzxPatcher.exe --autostart off");
             Console.WriteLine("    Remove the autostart entry.");
@@ -110,6 +126,7 @@ namespace TurzxPatcher
             Console.WriteLine("    so the Monitor correctly assigns a theme to it.");
             Console.WriteLine("  - Fixes assembly version mismatches in .turtheme files.");
             Console.WriteLine("  - Runs TURZX with correct base path (fixes theme directory lookup).");
+            Console.WriteLine("  - Loads plugins from patches\\ directory (e.g. TurzxSensorBridge).");
             Console.WriteLine();
             Console.WriteLine("Note: Run TURZX.exe as Administrator for sensor data access.");
         }
@@ -153,14 +170,19 @@ namespace TurzxPatcher
         static void HandleAutostartOn(string[] args)
         {
             string dir = null;
+            bool noA088 = false;
 
-            // Extract --dir from remaining args
-            for (int i = 2; i < args.Length - 1; i++)
+            // Extract --dir and --no-a088 from remaining args
+            for (int i = 2; i < args.Length; i++)
             {
                 if (args[i] == "--dir" && i + 1 < args.Length)
                 {
                     dir = Path.GetFullPath(args[i + 1]);
-                    break;
+                    i++;
+                }
+                else if (args[i] == "--no-a088")
+                {
+                    noA088 = true;
                 }
             }
 
@@ -193,10 +215,10 @@ namespace TurzxPatcher
                 return;
             }
 
-            SetAutostart(dir);
+            SetAutostart(dir, noA088);
         }
 
-        static void SetAutostart(string turzxDir)
+        static void SetAutostart(string turzxDir, bool noA088 = false)
         {
             string exePath = Path.Combine(turzxDir, "TurzxPatcher.exe");
 
@@ -215,7 +237,7 @@ namespace TurzxPatcher
                 }
             }
 
-            string runValue = '"' + exePath + "\" --worker \"" + turzxDir + '"';
+            string runValue = '"' + exePath + "\" --worker \"" + turzxDir + "\"" + (noA088 ? " --no-a088" : "");
 
             try
             {
@@ -483,7 +505,7 @@ namespace TurzxPatcher
             }
         }
 
-        static void RunWorker(string dir)
+        static void RunWorker(string dir, bool skipA088 = false)
         {
             // Mutex: Prevent multiple TURZX host processes simultaneously
             const string MutexName = @"Global\TurzxHostActive";
@@ -544,6 +566,12 @@ namespace TurzxPatcher
             }
             catch { }
 
+            if (skipA088)
+            {
+                Console.WriteLine("Skipping A088 display patch (--no-a088 mode)");
+            }
+            else
+            {
             try
             {
                 var verType = asm.GetType("UsbMonitorL.Version");
@@ -681,6 +709,7 @@ namespace TurzxPatcher
             {
                 Console.WriteLine("Patch failed: " + ex.Message);
             }
+            }
 
             // Plugin discovery: search patches\*.dll for ITurzxPatch implementations
             LoadAndApplyPlugins(asm, dir);
@@ -697,6 +726,9 @@ namespace TurzxPatcher
                     Console.WriteLine("Inner: " + ex.InnerException.Message);
             }
 
+            // A088 watchdog — only needed when A088 patch is active
+            if (!skipA088)
+            {
             // Add watchdog for display reset handling
           try
             {
@@ -783,6 +815,7 @@ namespace TurzxPatcher
             catch (Exception ex)
             {
                 Console.WriteLine("Watchdog setup failed: " + ex.Message);
+            }
             }
         }
     }

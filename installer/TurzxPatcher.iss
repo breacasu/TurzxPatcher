@@ -19,7 +19,7 @@
 
 [Setup]
 AppName=TurzxPatcher + TurzxSensorBridge
-AppVersion=2.3.0
+AppVersion=2.4.0
 AppPublisher=breacasu
 AppPublisherURL=https://github.com/breacasu
 AppSupportURL=https://github.com/breacasu/TurzxPatcher/issues

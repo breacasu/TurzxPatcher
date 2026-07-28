@@ -1,6 +1,6 @@
 # TurzxPatcher
 
-**Enables the Lian Li 8.8" Universal Screen (A088) in the TURZX theme editor**
+**Enables the Lian Li 8.8" Universal Screen (A088) in the TURZX theme editor — and loads plugins for any TURZX display**
 
 ## Why This Tool?
 
@@ -17,16 +17,18 @@ That's where TurzxPatcher comes in: it patches the device detection at runtime �
 - **Display recognition**: Lian Li 8.8" Universal Screen (A088) is detected by the TURZX editor
 - **Correct orientation**: Portrait mode at 480×1920 pixels
 - **Plugin system**: Extensible for additional tools (e.g. TurzxSensorBridge for custom sensors)
+- **Sensor-only mode** (`--no-a088`): For users with a natively supported TURZX display who only need plugin support (e.g. custom sensors) — skips the A088 patch, L-Connect termination, and watchdog
 - **Auto-start**: Can launch automatically on Windows login
-- **Watchdog**: Monitors display status and recovers if needed
-- **L-Connect conflict resolution**: Automatically terminates L-Connect before starting
+- **Watchdog**: Monitors display status and recovers if needed (A088 mode only)
+- **L-Connect conflict resolution**: Automatically terminates L-Connect before starting (A088 mode only)
 
 ## Requirements
 
 - **Windows** (x64)
 - **.NET Framework 4.8** (included with Windows 10/11)
 - **TURZX** V4.2.1.3 or newer
-- Lian Li 8.8" Universal Screen connected via USB
+- For A088 mode: Lian Li 8.8" Universal Screen connected via USB
+- For `--no-a088` mode: any natively supported TURZX display
 
 ## Installation
 
@@ -56,9 +58,24 @@ That's it — the patcher detects the display, applies the patches, and launches
 ## Important Notes
 
 - **Run as Administrator** — required for USB firmware access and sensor data
-- **Close L-Connect** — the patcher terminates it automatically, but manual closure is safer
+- **Close L-Connect** — the patcher terminates it automatically (A088 mode only), but manual closure is safer
 - **Keep TURZX running** — closing it causes the display to lose firmware state and go black
 - **Don't disconnect USB** — while TURZX is running
+
+## Sensor-Only Mode (--no-a088)
+
+If you have a **natively supported TURZX display** (not the Lian Li A088) and only want to use plugins like TurzxSensorBridge for custom sensors, run TurzxPatcher with the `--no-a088` flag:
+
+```
+TurzxPatcher.exe --no-a088
+```
+
+Or combined with an explicit directory:
+```
+TurzxPatcher.exe --no-a088 --dir "C:\Path\To\TURZX"
+```
+
+This skips the A088 display patch, L-Connect termination, and watchdog — but still loads all plugins from the `patches\` directory and launches TURZX with the correct base path and assembly resolution.
 
 ## Autostart with Windows
 
@@ -69,6 +86,7 @@ TurzxPatcher can register itself to launch on Windows login so the display is re
 **Via command line**:
 ```
 TurzxPatcher.exe --autostart on --dir "C:\Path\To\TURZX"
+TurzxPatcher.exe --autostart on --no-a088 --dir "C:\Path\To\TURZX"
 TurzxPatcher.exe --autostart off
 TurzxPatcher.exe --autostart status
 ```
@@ -101,7 +119,12 @@ Want to develop your own plugin? See [TECHNICAL.md](TECHNICAL.md) for the plugin
 
 ## Version History
 
-### v2.3.0 (current)
+### v2.4.0 (current)
+- Added `--no-a088` flag for users with natively supported TURZX displays who only need plugin support (e.g. custom sensors via TurzxSensorBridge)
+- Skips A088 display patch, L-Connect termination, and watchdog in `--no-a088` mode
+- `--no-a088` supported in autostart registration
+
+### v2.3.0
 - Restructured documentation: user-friendly README + separate TECHNICAL.md for developers
 - Updated known plugins section to reflect TurzxSensorBridge v2.3.0 features
 
