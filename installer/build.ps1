@@ -34,14 +34,25 @@ New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
 
 # ---- Build TurzxPatcher ----
 Write-Host "=== Building TurzxPatcher ==="
+dotnet clean (Join-Path $repoRoot "src\TurzxPatcher.csproj") -c Release 2>$null
 dotnet build (Join-Path $repoRoot "src\TurzxPatcher.csproj") -c Release
 if ($LASTEXITCODE -ne 0) { Write-Error "TurzxPatcher build failed"; exit 1 }
 
 # ---- Build TurzxSensorBridge ----
 Write-Host "`n=== Building TurzxSensorBridge ==="
 $sln = Join-Path $SensorBridgeRepo "TurzxSensorBridge.sln"
+dotnet clean $sln -c Release 2>$null
 dotnet build $sln -c Release
 if ($LASTEXITCODE -ne 0) { Write-Error "TurzxSensorBridge build failed"; exit 1 }
+
+# ---- Verify PatchModule.dll was built ----
+$patchModuleDll = Join-Path $SensorBridgeRepo "src\PatchModule\bin\Release\net48\PatchModule.dll"
+if (-not (Test-Path $patchModuleDll)) {
+    Write-Error "PatchModule.dll not found at: $patchModuleDll"
+    exit 1
+}
+$pmInfo = Get-Item $patchModuleDll
+Write-Host "PatchModule.dll: $($pmInfo.Length) bytes, modified $($pmInfo.LastWriteTime.ToString('HH:mm:ss'))"
 
 # ---- Stage TurzxPatcher.exe ----
 $patcherOut = Join-Path $repoRoot "src\bin\Release\net48"
