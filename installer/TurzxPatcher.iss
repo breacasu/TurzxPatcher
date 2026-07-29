@@ -86,6 +86,10 @@ Filename: "{code:GetTurzxDir}\TurzxPatcher.exe"; Parameters: "{code:GetA088Flag}
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\SensorConfig"
+Type: files; Name: "{code:GetTurzxDir}\patches\PatchModule.dll"
+Type: filesandordirs; Name: "{code:GetTurzxDir}\patches\SensorService"
+Type: files; Name: "{code:GetTurzxDir}\TurzxPatcher.exe"
+Type: files; Name: "{code:GetTurzxDir}\TurzxPatcher.exe.config"
 
 [Code]
 // ---------------------------------------------------------------------------
