@@ -17,9 +17,9 @@ That's where TurzxPatcher comes in: it patches the device detection at runtime �
 - **Display recognition**: Lian Li 8.8" Universal Screen (A088) is detected by the TURZX editor
 - **Correct orientation**: Portrait mode at 480×1920 pixels
 - **Plugin system**: Extensible for additional tools (e.g. TurzxSensorBridge for custom sensors)
-- **Sensor-only mode** (`--no-a088`): For users with a natively supported TURZX display who only need plugin support (e.g. custom sensors) — skips the A088 patch, L-Connect termination, and watchdog
+- **Sensor-only mode** (`--no-a088`): For users with a natively supported TURZX display who only need plugin support (e.g. custom sensors) — skips the A088 patch and L-Connect termination
 - **Auto-start**: Can launch automatically on Windows login
-- **Watchdog**: Monitors display status and recovers if needed (A088 mode only)
+- **Watchdog**: Performs one conditional recovery after Windows resume only when the A088 monitor is stopped (A088 mode only)
 - **L-Connect conflict resolution**: Automatically terminates L-Connect before starting (A088 mode only)
 
 ## Requirements
@@ -75,7 +75,7 @@ Or combined with an explicit directory:
 TurzxPatcher.exe --no-a088 --dir "C:\Path\To\TURZX"
 ```
 
-This skips the A088 display patch, L-Connect termination, and watchdog — but still loads all plugins from the `patches\` directory and launches TURZX with the correct base path and assembly resolution.
+This skips the A088 display patch and L-Connect termination — but still loads all plugins from the `patches\` directory and launches TURZX with the correct base path and assembly resolution.
 
 ## Autostart with Windows
 
@@ -109,6 +109,7 @@ Want to develop your own plugin? See [TECHNICAL.md](TECHNICAL.md) for the plugin
 | Display content rotated 180° | Patcher sets portrait mode automatically |
 | Themes load as black screen | Patcher sets resolution to `4801920` |
 | Display goes black after closing TURZX | Keep TURZX running — firmware state is lost on exit |
+| Display shows no image after standby | The watchdog waits for TURZX to settle and invokes `Run` once only if the A088 monitor is stopped |
 | L-Connect conflicts | Patcher terminates L-Connect automatically |
 
 ## Related Projects
@@ -119,9 +120,13 @@ Want to develop your own plugin? See [TECHNICAL.md](TECHNICAL.md) for the plugin
 
 ## Version History
 
-### v2.4.0 (current)
+### v2.4.1 (current)
+- Autostart and normal launches now request administrator rights automatically
+- Added a conditional, single-attempt resume recovery that leaves active `Run`/`Stop` monitors untouched
+
+### v2.4.0
 - Added `--no-a088` flag for users with natively supported TURZX displays who only need plugin support (e.g. custom sensors via TurzxSensorBridge)
-- Skips A088 display patch, L-Connect termination, and watchdog in `--no-a088` mode
+- Skips A088 display patch and L-Connect termination in `--no-a088` mode
 - `--no-a088` supported in autostart registration
 
 ### v2.3.0

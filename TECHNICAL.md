@@ -24,6 +24,7 @@ TURZX V4.2.1.3 does not recognize the A088 display (VID_1CBE&PID_A088) because:
 5. **Redirects assembly resolution** — any request for any version of `UsbMonitorL` returns the loaded assembly, fixing `.turtheme` deserialization.
 6. **Fixes `GetEntryAssembly()`** by setting `AppDomainManager.m_entryAssembly` to the TURZX assembly, so WPF resource resolution works.
 7. **Terminates L-Connect processes** before starting TURZX to prevent conflicts with USB communication.
+8. **Requests administrator rights** automatically for normal and `--worker` starts, including HKCU autostart launches.
 
 ## Two-Process Architecture
 
@@ -88,7 +89,7 @@ The A088 device template contains these key properties:
    - Sets IsPotrit = True
    - Adjusts background rotation if needed
 9. Worker invokes TURZX entry point
-10. Watchdog thread monitors display state
+10. The watchdog observes `PowerModes.Resume` and invokes TURZX's monitor start path only when the A088 monitor is stopped
 ```
 
 ## Reflection Techniques
@@ -99,7 +100,7 @@ The patcher uses .NET reflection to:
 2. **Access private fields** like `AppDomainManager.m_entryAssembly`
 3. **Modify runtime properties** on device template objects
 4. **Hook into assembly resolution** events
-5. **Call internal methods** like `ScanMonitor` for device re-enumeration
+5. **Inspect TURZX's monitor state** and call its native start method only for a stopped A088 monitor
 
 ## ConfuserEx Protection
 
@@ -117,17 +118,18 @@ The patcher works around these protections by:
 
 ## Watchdog Feature
 
-A background watchdog thread monitors the display state:
+The A088 watchdog registers `SystemEvents.PowerModeChanged` before invoking
+TURZX. On `PowerModes.Resume`, it waits 10 seconds and inspects the A088 entry
+in `Monitor.MonitorList` on the TURZX dispatcher:
 
-- **Monitors every 3 seconds** for display activity
-- **Detects black screens** when `res` value is empty or `0000000`
-- **Forces re-initialization** if display inactive for >30 seconds
-- **Calls ScanMonitor** to attempt device re-enumeration
+1. If `isActive` is true or the state is `start`/`running`, it does nothing.
+2. If the state is `stop` or `readyStop`, it sets `state=start` and invokes TURZX's native monitor start task exactly once.
+3. Other states are left untouched.
 
-This helps recover from:
-- TURZX being closed unexpectedly
-- Display losing firmware state
-- Theme switching failures
+The state check has a 30-second timeout and the native start task has a
+45-second timeout. There is no startup recovery, `ScanMonitor` call, wrapper
+replacement, or retry loop, so an active WPF monitor and its `Stop` button are
+not disturbed.
 
 ## Plugin System
 

@@ -4,6 +4,8 @@ using System.IO;
 using System.Reflection;
 using System.Diagnostics;
 using System.Linq;
+using System.Security.Principal;
+using System.Threading.Tasks;
 using Microsoft.Win32;
 using TurzxShared.Plugins;
 
@@ -11,9 +13,18 @@ namespace TurzxPatcher
 {
     class Program
     {
+        static int resumeRecoveryRunning;
+        const int A088StartMonitorMethodToken = 0x06000A34;
+
         [STAThread]
         static void Main(string[] args)
         {
+            if ((args.Length == 0 || args[0] == "--worker") && !IsAdministrator())
+            {
+                RelaunchElevated(args);
+                return;
+            }
+
             if (args.Length > 0 && args[0] == "--worker")
             {
                 string dir = args.Length > 1 ? args[1] : Directory.GetCurrentDirectory();
@@ -93,6 +104,33 @@ namespace TurzxPatcher
                 UseShellExecute = false
             };
             Process.Start(psi);
+        }
+
+        static bool IsAdministrator()
+        {
+            using (var identity = WindowsIdentity.GetCurrent())
+            {
+                return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+            }
+        }
+
+        static void RelaunchElevated(string[] args)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = Assembly.GetExecutingAssembly().Location,
+                    Arguments = AdminLaunch.BuildArguments(args),
+                    WorkingDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),
+                    UseShellExecute = true,
+                    Verb = "runas"
+                });
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Administrator elevation failed: " + ex.Message);
+            }
         }
 
         static void PrintHelp()
@@ -505,6 +543,337 @@ namespace TurzxPatcher
             }
         }
 
+        static void RegisterPowerModeRecovery(Assembly asm)
+        {
+            try
+            {
+                SystemEvents.PowerModeChanged += (sender, e) =>
+                {
+                    PowerModeRecovery.Handle(e, () => QueueResumeRecovery(asm));
+                };
+
+                Console.WriteLine("A088 watchdog: conditional resume recovery enabled");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("A088 watchdog: resume recovery unavailable: " + ex.Message);
+            }
+        }
+
+        static void QueueResumeRecovery(Assembly asm)
+        {
+            if (System.Threading.Interlocked.Exchange(ref resumeRecoveryRunning, 1) != 0)
+                return;
+
+            try
+            {
+                if (System.Threading.ThreadPool.QueueUserWorkItem(_ => RecoverAfterResume(asm)))
+                    return;
+
+                System.Threading.Interlocked.Exchange(ref resumeRecoveryRunning, 0);
+                Console.WriteLine("A088 watchdog: could not queue resume recovery");
+            }
+            catch (Exception ex)
+            {
+                System.Threading.Interlocked.Exchange(ref resumeRecoveryRunning, 0);
+                Console.WriteLine("A088 watchdog: could not start resume recovery: " + ex.Message);
+            }
+        }
+
+        static void RecoverAfterResume(Assembly asm)
+        {
+            bool releaseRecovery = true;
+            try
+            {
+                Console.WriteLine("A088 watchdog: Resume observed; waiting for TURZX to settle...");
+                System.Threading.Thread.Sleep(10000);
+
+                bool operationPending;
+                var startTask = InvokeConditionalRecovery(asm, out operationPending);
+                if (operationPending)
+                {
+                    releaseRecovery = false;
+                    return;
+                }
+
+                if (startTask == null || !startTask.Wait(TimeSpan.FromSeconds(45)))
+                {
+                    if (startTask != null && !startTask.IsCompleted)
+                    {
+                        startTask.ContinueWith(_ =>
+                            System.Threading.Interlocked.Exchange(ref resumeRecoveryRunning, 0),
+                            TaskScheduler.Default);
+                        releaseRecovery = false;
+                    }
+
+                    Console.WriteLine("A088 watchdog: conditional recovery timed out");
+                    return;
+                }
+
+                Console.WriteLine("A088 watchdog: conditional recovery result=" + startTask.Result);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("A088 watchdog: conditional recovery failed: " + ex.Message);
+            }
+            finally
+            {
+                if (releaseRecovery)
+                    System.Threading.Interlocked.Exchange(ref resumeRecoveryRunning, 0);
+            }
+        }
+
+        static Task<bool> InvokeConditionalRecovery(Assembly asm, out bool operationPending)
+        {
+            operationPending = false;
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.CheckAccess())
+                return Task.FromResult(false);
+
+            Task<bool> startTask = null;
+            var operation = dispatcher.BeginInvoke(new Action(() =>
+            {
+                startTask = StartOnlyIfA088MonitorStopped(asm);
+            }));
+            var status = operation.Wait(TimeSpan.FromSeconds(30));
+            if (status != System.Windows.Threading.DispatcherOperationStatus.Completed)
+            {
+                if (operation.Abort())
+                    throw new TimeoutException("TURZX resume state check exceeded 30 seconds");
+
+                operationPending = true;
+                operation.Completed += (sender, e) =>
+                    System.Threading.Interlocked.Exchange(ref resumeRecoveryRunning, 0);
+                throw new TimeoutException("TURZX resume state check is still running");
+            }
+
+            return startTask ?? Task.FromResult(false);
+        }
+
+        static Task<bool> StartOnlyIfA088MonitorStopped(Assembly asm)
+        {
+            var monitorType = asm.GetType("UsbMonitorL.Monitor");
+            var monitorListProp = monitorType?.GetProperty("MonitorList",
+                BindingFlags.Static | BindingFlags.Public);
+            var monitors = monitorListProp?.GetValue(null) as System.Collections.IEnumerable;
+            if (monitors == null)
+                return Task.FromResult(false);
+
+            foreach (var monitor in monitors)
+            {
+                var monitorTypeInstance = monitor.GetType();
+                var screenDev = monitorTypeInstance.GetProperty("screenDev",
+                    BindingFlags.Instance | BindingFlags.Public)?.GetValue(monitor);
+                var devCode = screenDev?.GetType().GetProperty("dev_code")?.GetValue(screenDev) as string;
+                if (devCode != "VID_1CBE&PID_A088")
+                    continue;
+
+                var activeProp = monitorTypeInstance.GetProperty("isActive",
+                    BindingFlags.Instance | BindingFlags.Public);
+                var stateProp = monitorTypeInstance.GetProperty("state",
+                    BindingFlags.Instance | BindingFlags.Public);
+                var isActive = activeProp != null && (bool)activeProp.GetValue(monitor);
+                var state = stateProp?.GetValue(monitor)?.ToString();
+                Console.WriteLine($"A088 watchdog: state={state}, isActive={isActive}");
+
+                if (isActive || state == "start" || state == "running")
+                {
+                    Console.WriteLine("A088 watchdog: monitor is active; no recovery required");
+                    return Task.FromResult(true);
+                }
+
+                if (state != "stop" && state != "readyStop")
+                {
+                    Console.WriteLine("A088 watchdog: monitor state is not safely recoverable");
+                    return Task.FromResult(false);
+                }
+
+                if (stateProp == null || !stateProp.PropertyType.IsEnum)
+                    return Task.FromResult(false);
+
+                var startMethod = monitorTypeInstance.GetMethods(
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                    .FirstOrDefault(method => method.MetadataToken == A088StartMonitorMethodToken);
+                if (startMethod == null)
+                    return Task.FromResult(false);
+
+                stateProp.SetValue(monitor, Enum.Parse(stateProp.PropertyType, "start"));
+                Console.WriteLine("A088 watchdog: starting TURZX Run path once");
+                return startMethod.Invoke(monitor, new object[] { 8 }) as Task<bool> ?? Task.FromResult(false);
+            }
+
+            Console.WriteLine("A088 watchdog: no A088 monitor found");
+            return Task.FromResult(false);
+        }
+
+        static bool PatchA088Device(Assembly asm)
+        {
+            bool found = false;
+            bool succeeded = true;
+
+            try
+            {
+                var verType = asm.GetType("UsbMonitorL.Version");
+                var sdProp = verType.GetProperty("ScreenDevs",
+                    BindingFlags.Static | BindingFlags.Public);
+                var sdList = sdProp.GetValue(null) as System.Collections.IList;
+
+                foreach (var sd in sdList)
+                {
+                    Type sdType;
+                    string dc;
+                    try
+                    {
+                        sdType = sd.GetType();
+                        dc = sdType.GetProperty("dev_code").GetValue(sd) as string;
+                    }
+                    catch (Exception deviceEx)
+                    {
+                        Console.WriteLine("Failed to inspect device template: " + deviceEx.Message);
+                        continue;
+                    }
+
+                    if (dc != "VID_1CBE&PID_A088")
+                        continue;
+
+                    found = true;
+                    Console.WriteLine("Found A088 device template");
+                    Console.WriteLine("Device template properties:");
+                    try
+                    {
+                        var props = sdType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+                        foreach (var prop in props)
+                        {
+                            try
+                            {
+                                Console.WriteLine($"  {prop.Name}: {prop.GetValue(sd)}");
+                            }
+                            catch { }
+                        }
+                    }
+                    catch (Exception propsEx)
+                    {
+                        Console.WriteLine("Failed to inspect device properties: " + propsEx.Message);
+                    }
+
+                    var resProp = sdType.GetProperty("res");
+                    try
+                    {
+                        if (resProp == null)
+                            throw new InvalidOperationException("res property not found");
+
+                        resProp.SetValue(sd, "4801920");
+                        Console.WriteLine("Patched A088 -> res=4801920");
+                    }
+                    catch (Exception resEx)
+                    {
+                        succeeded = false;
+                        Console.WriteLine($"Failed to set resolution: {resEx.Message}");
+                    }
+
+                    var widthProp = sdType.GetProperty("width");
+                    var heightProp = sdType.GetProperty("height");
+                    if (widthProp != null && heightProp != null)
+                    {
+                        try
+                        {
+                            var currentWidth = widthProp.GetValue(sd);
+                            var currentHeight = heightProp.GetValue(sd);
+                            Console.WriteLine($"Current dimensions: width={currentWidth}, height={currentHeight}");
+
+                            if (currentWidth.ToString() != "480" || currentHeight.ToString() != "1920")
+                            {
+                                widthProp.SetValue(sd, 480);
+                                heightProp.SetValue(sd, 1920);
+                                Console.WriteLine("Fixed dimensions: width=480, height=1920 (portrait)");
+                            }
+                        }
+                        catch (Exception dimEx)
+                        {
+                            succeeded = false;
+                            Console.WriteLine($"Failed to read or set dimensions: {dimEx.Message}");
+                        }
+                    }
+                    else
+                    {
+                        succeeded = false;
+                        Console.WriteLine("Width/Height properties not found");
+                    }
+
+                    var isPotritProp = sdType.GetProperty("IsPotrit");
+                    if (isPotritProp != null)
+                    {
+                        try
+                        {
+                            if (isPotritProp.GetValue(sd).ToString() != "True")
+                            {
+                                isPotritProp.SetValue(sd, true);
+                                Console.WriteLine("Set IsPotrit to True (portrait mode)");
+                            }
+                        }
+                        catch (Exception potritEx)
+                        {
+                            succeeded = false;
+                            Console.WriteLine($"Failed to set IsPotrit: {potritEx.Message}");
+                        }
+                    }
+                    else
+                    {
+                        succeeded = false;
+                        Console.WriteLine("IsPotrit property not found");
+                    }
+
+                    var bgProps = new List<PropertyInfo>();
+                    try
+                    {
+                        bgProps = sdType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                            .Where(p => p.Name.ToLower().Contains("background") || p.Name.ToLower().Contains("bg"))
+                            .ToList();
+                    }
+                    catch (Exception bgEx)
+                    {
+                        Console.WriteLine("Failed to inspect background properties: " + bgEx.Message);
+                    }
+
+                    if (bgProps.Any())
+                        Console.WriteLine("Found background-related properties:");
+                    else
+                        Console.WriteLine("No background-related properties found in device template");
+
+                    foreach (var prop in bgProps)
+                    {
+                        try
+                        {
+                            Console.WriteLine($"  {prop.Name}: {prop.GetValue(sd)}");
+                            if (prop.Name.ToLower().Contains("rotation") || prop.Name.ToLower().Contains("rotate"))
+                            {
+                                try
+                                {
+                                    prop.SetValue(sd, -90);
+                                    Console.WriteLine($"Set {prop.Name} to -90 (90 degrees counter-clockwise)");
+                                }
+                                catch (Exception rotateEx)
+                                {
+                                    succeeded = false;
+                                    Console.WriteLine($"Failed to set rotation: {rotateEx.Message}");
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+
+                    break;
+                }
+
+                return found && succeeded;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Patch failed: " + ex.Message);
+                return false;
+            }
+        }
+
         static void RunWorker(string dir, bool skipA088 = false)
         {
             // Mutex: Prevent multiple TURZX host processes simultaneously
@@ -572,147 +941,14 @@ namespace TurzxPatcher
             }
             else
             {
-            try
-            {
-                var verType = asm.GetType("UsbMonitorL.Version");
-                var sdProp = verType.GetProperty("ScreenDevs",
-                    BindingFlags.Static | BindingFlags.Public);
-                var sdList = sdProp.GetValue(null) as System.Collections.IList;
-                foreach (var sd in sdList)
-                {
-                    var dc = sd.GetType().GetProperty("dev_code").GetValue(sd) as string;
-                    if (dc == "VID_1CBE&PID_A088")
-                    {
-                        Console.WriteLine("Found A088 device template");
-                        
-                        // Get all properties to understand the structure
-                        var sdType = sd.GetType();
-                        var props = sdType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-                        
-                        Console.WriteLine("Device template properties:");
-                        foreach (var prop in props)
-                        {
-                            try
-                            {
-                                var val = prop.GetValue(sd);
-                                Console.WriteLine($"  {prop.Name}: {val}");
-                            }
-                            catch { }
-                        }
-                        
-                      // Set the resolution
-                        sd.GetType().GetProperty("res").SetValue(sd, "4801920");
-                        Console.WriteLine("Patched A088 -> res=4801920");
-                        
-                        // Fix width/height for portrait orientation (swap them)
-                        var widthProp = sdType.GetProperty("width");
-                        var heightProp = sdType.GetProperty("height");
-                        
-                        if (widthProp != null && heightProp != null)
-                        {
-                            var currentWidth = widthProp.GetValue(sd);
-                            var currentHeight = heightProp.GetValue(sd);
-                            
-                            Console.WriteLine($"Current dimensions: width={currentWidth}, height={currentHeight}");
-                            
-                            // Swap width and height for portrait orientation
-                            if (currentWidth.ToString() == "1920" && currentHeight.ToString() == "480")
-                            {
-                                try
-                                {
-                                    widthProp.SetValue(sd, 480);
-                                    heightProp.SetValue(sd, 1920);
-                                    Console.WriteLine("Fixed dimensions: width=480, height=1920 (portrait)");
-                                }
-                                catch (Exception dimEx)
-                                {
-                                    Console.WriteLine($"Failed to set dimensions: {dimEx.Message}");
-                                }
-                            }
-                        }
-                        else
-                        {
-                            Console.WriteLine("Width/Height properties not found");
-                        }
-                        
-                        // Set IsPotrit to True for portrait orientation
-                        var isPotritProp = sdType.GetProperty("IsPotrit");
-                        if (isPotritProp != null)
-                        {
-                            var currentVal = isPotritProp.GetValue(sd);
-                            Console.WriteLine($"Current IsPotrit value: {currentVal}");
-                            
-                            if (currentVal.ToString() != "True")
-                            {
-                                try
-                                {
-                                    isPotritProp.SetValue(sd, true);
-                                    Console.WriteLine("Set IsPotrit to True (portrait mode)");
-                                }
-                                catch (Exception potritEx)
-                                {
-                                    Console.WriteLine($"Failed to set IsPotrit: {potritEx.Message}");
-                                }
-                            }
-                        }
-                        else
-                        {
-                            Console.WriteLine("IsPotrit property not found");
-                        }
-                        
-                        // Look for background rotation properties to fix 90-degree offset
-                        var bgProps = sdType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                            .Where(p => p.Name.ToLower().Contains("background") || p.Name.ToLower().Contains("bg"))
-                            .ToList();
-                        
-                        if (bgProps.Any())
-                        {
-                            Console.WriteLine("Found background-related properties:");
-                            foreach (var prop in bgProps)
-                            {
-                                try
-                                {
-                                    var val = prop.GetValue(sd);
-                                    Console.WriteLine($"  {prop.Name}: {val}");
-                                    
-                                    // Look for rotation-related background properties
-                                    if (prop.Name.ToLower().Contains("rotation") || prop.Name.ToLower().Contains("rotate"))
-                                    {
-                                        var currentVal = prop.GetValue(sd);
-                                        Console.WriteLine($"  Found rotation property: {prop.Name} = {currentVal}");
-                                        
-                                        // Try setting to -90 (90 degrees counter-clockwise) to fix background offset
-                                        try
-                                        {
-                                            prop.SetValue(sd, -90);
-                                            Console.WriteLine($"Set {prop.Name} to -90 (90 degrees counter-clockwise)");
-                                        }
-                                        catch (Exception rotateEx)
-                                        {
-                                            Console.WriteLine($"Failed to set rotation: {rotateEx.Message}");
-                                        }
-                                    }
-                                }
-                                catch { }
-                            }
-                        }
-                        else
-                        {
-                            Console.WriteLine("No background-related properties found in device template");
-                        }
-                        
-                        break;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine("Patch failed: " + ex.Message);
-            }
+                PatchA088Device(asm);
             }
 
             // Plugin discovery: search patches\*.dll for ITurzxPatch implementations
             LoadAndApplyPlugins(asm, dir);
+
+            if (!skipA088)
+                RegisterPowerModeRecovery(asm);
 
             try
             {
@@ -726,97 +962,6 @@ namespace TurzxPatcher
                     Console.WriteLine("Inner: " + ex.InnerException.Message);
             }
 
-            // A088 watchdog — only needed when A088 patch is active
-            if (!skipA088)
-            {
-            // Add watchdog for display reset handling
-          try
-            {
-                var watchThread = new System.Threading.Thread(() =>
-                {
-                    bool displayActive = false;
-                    DateTime lastDisplayUpdate = DateTime.MinValue;
-
-                    while (true)
-                    {
-                        try
-                        {
-                            var verType = asm.GetType("UsbMonitorL.Version");
-                            var sdProp = verType.GetProperty("ScreenDevs",
-                                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public);
-                            var sdList = sdProp.GetValue(null) as System.Collections.IList;
-
-                            foreach (var sd in sdList)
-                            {
-                                var devCode = sd.GetType().GetProperty("dev_code").GetValue(sd) as string;
-                                if (devCode == "VID_1CBE&PID_A088")
-                                {
-                                    var res = sd.GetType().GetProperty("res").GetValue(sd) as string;
-                                    var isPotrit = sd.GetType().GetProperty("IsPotrit").GetValue(sd) as bool?;
-                                    
-                                    Console.WriteLine($"Watchdog: A088 state - res={res}, IsPotrit={isPotrit}");
-
-                                    // Check if display is showing something (not completely black)
-                                    if (res != null && res != "0000000")
-                                    {
-                                        displayActive = true;
-                                        lastDisplayUpdate = DateTime.Now;
-                                    }
-                                    
-                                    // If display has been inactive for too long, force re-initialization
-                                    if (!displayActive && (DateTime.Now - lastDisplayUpdate).TotalSeconds > 30)
-                                    {
-                                        Console.WriteLine("Watchdog: Display appears inactive, attempting re-initialization...");
-                                        try
-                                        {
-                                            // Try to trigger a device re-enumeration
-                                            var monitorType = asm.GetType("UsbMonitorL.Monitor");
-                                            if (monitorType != null)
-                                            {
-                                                var scanMethod = monitorType.GetMethod("ScanMonitor",
-                                                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public);
-                                                if (scanMethod != null)
-                                                {
-                                                    Console.WriteLine("Watchdog: Calling ScanMonitor for re-init...");
-                                                    scanMethod.Invoke(null, null);
-                                                    
-                                                    // Wait for re-initialization to complete
-                                                    System.Threading.Thread.Sleep(5000);
-                                                    
-                                                    // Check if display is now active
-                                                    var newRes = sd.GetType().GetProperty("res").GetValue(sd) as string;
-                                                    if (newRes != null && newRes != "0000000")
-                                                    {
-                                                        Console.WriteLine("Watchdog: Re-initialization successful");
-                                                        displayActive = true;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        catch (Exception reInitEx)
-                                        {
-                                            Console.WriteLine("Watchdog: Re-initialization failed: " + reInitEx.Message);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Console.WriteLine("Watchdog error: " + ex.Message);
-                        }
-
-                        System.Threading.Thread.Sleep(3000);
-                    }
-                });
-                watchThread.IsBackground = true;
-                watchThread.Start();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine("Watchdog setup failed: " + ex.Message);
-            }
-            }
         }
     }
 }

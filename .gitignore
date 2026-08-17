@@ -35,3 +35,6 @@ docs/
 ## Installer build artifacts
 installer/build/
 installer/output/
+
+## Agent-generated analysis
+graphify-out/

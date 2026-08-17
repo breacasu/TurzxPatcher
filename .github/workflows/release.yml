@@ -37,6 +37,13 @@ jobs:
       - name: Build TurzxPatcher
         run: dotnet build src\TurzxPatcher.csproj -c Release
 
+      - name: Run admin launch smoke test
+        shell: pwsh
+        run: |
+          dotnet build tests\AdminLaunchTests.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & tests\RunSmokeTest.ps1 -TimeoutSeconds 30
+
       - name: Package TurzxPatcher
         shell: pwsh
         run: |

@@ -38,6 +38,14 @@ dotnet clean (Join-Path $repoRoot "src\TurzxPatcher.csproj") -c Release 2>$null
 dotnet build (Join-Path $repoRoot "src\TurzxPatcher.csproj") -c Release
 if ($LASTEXITCODE -ne 0) { Write-Error "TurzxPatcher build failed"; exit 1 }
 
+# ---- Run admin launch smoke test ----
+Write-Host "=== Running admin launch smoke test ==="
+$adminLaunchTest = Join-Path $repoRoot "tests\AdminLaunchTests.csproj"
+dotnet build $adminLaunchTest -c Release
+if ($LASTEXITCODE -ne 0) { Write-Error "Admin launch smoke test build failed"; exit 1 }
+& (Join-Path $repoRoot "tests\RunSmokeTest.ps1") -TimeoutSeconds 30
+if ($LASTEXITCODE -ne 0) { Write-Error "Admin launch smoke test failed"; exit 1 }
+
 # ---- Build TurzxSensorBridge ----
 Write-Host "`n=== Building TurzxSensorBridge ==="
 $sln = Join-Path $SensorBridgeRepo "TurzxSensorBridge.sln"
