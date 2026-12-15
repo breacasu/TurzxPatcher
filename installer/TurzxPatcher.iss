@@ -225,9 +225,15 @@ begin
 end;
 
 function GetTurzxDir(Param: String): String;
+var
+  regPath: String;
 begin
-  if Assigned(TurzxDirPage) then
+  if Assigned(TurzxDirPage) and (TurzxDirPage.Values[0] <> '') then
     Result := TurzxDirPage.Values[0]
+  else if RegQueryStringValue(HKCU, 'Software\TurzxPatcher', 'InstallDir', regPath) then
+    Result := regPath
+  else if RegQueryStringValue(HKLM, 'Software\TurzxPatcher', 'InstallDir', regPath) then
+    Result := regPath
   else
     Result := 'C:\Program Files\TURZX';
 end;
