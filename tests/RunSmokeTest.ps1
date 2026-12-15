@@ -8,9 +8,14 @@ if (-not (Test-Path -LiteralPath $exe)) {
     throw "Smoke test executable not found: $exe"
 }
 
-$process = Start-Process -FilePath $exe -PassThru -NoNewWindow
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = $exe
+$psi.UseShellExecute = $false
+$process = New-Object System.Diagnostics.Process
+$process.StartInfo = $psi
+[void]$process.Start()
 if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
-    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    try { $process.Kill() } catch { }
     throw "AdminLaunch smoke test timed out after $TimeoutSeconds seconds."
 }
 

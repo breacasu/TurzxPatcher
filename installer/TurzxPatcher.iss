@@ -1,34 +1,36 @@
 ; ============================================================================
-; TurzxPatcher + TurzxSensorBridge Installer
+; TurzxPatcher Installer
 ; ============================================================================
-; Combines both projects into a single installer:
-;   - TurzxPatcher.exe     -> next to TURZX.exe
-;   - patches\PatchModule.dll + patches\SensorService\* -> TURZX directory
-;   - SensorConfig.exe     -> Program Files\TurzxSensorBridge (Start Menu entry)
+; Standalone installer for TurzxPatcher:
+;   - TurzxPatcher.exe -> next to TURZX.exe
+;
+; TurzxSensorBridge is installed separately via its own installer
+; (TurzxSensorBridgeSetup-*.exe), which detects this TurzxPatcher installation.
 ;
 ; Features:
 ;   - TURZX path auto-detection (registry + common paths + browse)
+;   - Validates that TURZX.exe exists in the selected directory
 ;   - Display type selection (Lian Li 8.8" A088 vs natively supported display)
 ;   - .NET Framework 4.8 check
 ;   - Admin privileges required
-;   - Optional Start Menu shortcut for SensorConfig
 ;   - Optional Desktop shortcut for TurzxPatcher
 ;   - Optional Windows autostart (with correct flags based on display type)
+;   - Stores the installation directory for other tools (e.g. TurzxSensorBridge)
 ;
 ; Build:  powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ; Manual: ISCC.exe installer\TurzxPatcher.iss
 ; ============================================================================
 
 [Setup]
-AppName=TurzxPatcher + TurzxSensorBridge
-AppVersion=2.4.0
+AppName=TurzxPatcher
+AppVersion=2.4.1
 AppPublisher=breacasu
 AppPublisherURL=https://github.com/breacasu
 AppSupportURL=https://github.com/breacasu/TurzxPatcher/issues
 AppUpdatesURL=https://github.com/breacasu/TurzxPatcher/releases
 LicenseFile=..\LICENSE
-DefaultDirName={commonpf}\TurzxSensorBridge
-DefaultGroupName=TurzxSensorBridge
+DefaultDirName={commonpf}\TurzxPatcher
+DefaultGroupName=TurzxPatcher
 OutputDir=output
 OutputBaseFilename=TurzxPatcherSetup-{#SetupSetting("AppVersion")}
 Compression=lzma2
@@ -38,56 +40,31 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 WizardStyle=modern
 DisableProgramGroupPage=no
-UninstallDisplayIcon={app}\SensorConfig\SensorConfig.exe
+UninstallDisplayIcon={code:GetTurzxDir}\TurzxPatcher.exe
 
-; .NET 4.8 detection: Release >= 528040 means 4.8+ on Windows 10/11
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 
-[Types]
-Name: "full";   Description: "Full installation (TurzxPatcher + TurzxSensorBridge)"
-Name: "patcher"; Description: "TurzxPatcher only (no sensor support)"
-Name: "custom";  Description: "Custom"; Flags: iscustom
-
-[Components]
-Name: "patcher";     Description: "TurzxPatcher (A088 display patch + plugin host)"; Types: full patcher custom; Flags: fixed
-Name: "sensorbridge"; Description: "TurzxSensorBridge (custom hardware sensors for TURZX)"; Types: full custom
-
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut for TurzxPatcher"; GroupDescription: "Additional shortcuts:"
-Name: "startmenu";   Description: "Create a &Start Menu shortcut for SensorConfig"; GroupDescription: "Additional shortcuts:"
 Name: "autostart";   Description: "Start TurzxPatcher &automatically with Windows"; GroupDescription: "Additional shortcuts:"
 
 [Files]
-; --- TurzxPatcher (always installed, goes into TURZX dir) ---
-Source: "build\TurzxPatcher.exe";        DestDir: "{code:GetTurzxDir}"; Components: patcher; Flags: ignoreversion
-Source: "build\TurzxPatcher.exe.config"; DestDir: "{code:GetTurzxDir}"; Components: patcher; Flags: ignoreversion onlyifdoesntexist
-
-; --- PatchModule (plugin DLL, goes into TURZX\patches\) ---
-Source: "build\patches\PatchModule.dll"; DestDir: "{code:GetTurzxDir}\patches"; Components: sensorbridge; Flags: ignoreversion
-
-; --- SensorService (goes into TURZX\patches\SensorService\) ---
-Source: "build\patches\SensorService\*"; DestDir: "{code:GetTurzxDir}\patches\SensorService"; Components: sensorbridge; Flags: ignoreversion recursesubdirs
-
-; --- SensorConfig (standalone WPF app, goes into Program Files) ---
-Source: "build\SensorConfig\*"; DestDir: "{app}\SensorConfig"; Components: sensorbridge; Flags: ignoreversion recursesubdirs
+; --- TurzxPatcher (goes into the TURZX directory) ---
+Source: "build\TurzxPatcher.exe";        DestDir: "{code:GetTurzxDir}"; Flags: ignoreversion
+Source: "build\TurzxPatcher.exe.config"; DestDir: "{code:GetTurzxDir}"; Flags: ignoreversion onlyifdoesntexist
 
 [Icons]
-; Start Menu: SensorConfig
-Name: "{group}\SensorConfig"; Filename: "{app}\SensorConfig\SensorConfig.exe"; Components: sensorbridge; Tasks: startmenu
-Name: "{group}\Uninstall TurzxSensorBridge"; Filename: "{uninstallexe}"
-; Desktop: TurzxPatcher (in TURZX dir) — with --no-a088 if sensor-only mode
-Name: "{commondesktop}\TurzxPatcher"; Filename: "{code:GetTurzxDir}\TurzxPatcher.exe"; Parameters: "{code:GetA088Flag}"; Components: patcher; Tasks: desktopicon
+Name: "{group}\Uninstall TurzxPatcher"; Filename: "{uninstallexe}"
+; Desktop: TurzxPatcher (in TURZX dir) - with --no-a088 if sensor-only mode
+Name: "{commondesktop}\TurzxPatcher"; Filename: "{code:GetTurzxDir}\TurzxPatcher.exe"; Parameters: "{code:GetA088Flag}"; Tasks: desktopicon
 
 [Run]
-; Launch TurzxPatcher after install (optional checkbox) — with --no-a088 if sensor-only mode
+; Launch TurzxPatcher after install (optional checkbox) - with --no-a088 if sensor-only mode
 Filename: "{code:GetTurzxDir}\TurzxPatcher.exe"; Parameters: "{code:GetA088Flag}"; Description: "Launch TurzxPatcher now"; Flags: postinstall nowait skipifsilent runascurrentuser
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}\SensorConfig"
-Type: files; Name: "{code:GetTurzxDir}\patches\PatchModule.dll"
-Type: filesandordirs; Name: "{code:GetTurzxDir}\patches\SensorService"
 Type: files; Name: "{code:GetTurzxDir}\TurzxPatcher.exe"
 Type: files; Name: "{code:GetTurzxDir}\TurzxPatcher.exe.config"
 
@@ -121,6 +98,24 @@ var
 begin
   Result := '';
 
+  // 0. Previously stored TurzxPatcher installation directory
+  if RegQueryStringValue(HKCU, 'Software\TurzxPatcher', 'InstallDir', regPath) then
+  begin
+    if FileExists(AddBackslash(regPath) + 'TURZX.exe') then
+    begin
+      Result := regPath;
+      Exit;
+    end;
+  end;
+  if RegQueryStringValue(HKLM, 'Software\TurzxPatcher', 'InstallDir', regPath) then
+  begin
+    if FileExists(AddBackslash(regPath) + 'TURZX.exe') then
+    begin
+      Result := regPath;
+      Exit;
+    end;
+  end;
+
   // 1. Try registry (TURZX might register its install path)
   if RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\TURZX', 'InstallLocation', regPath) then
   begin
@@ -145,9 +140,7 @@ begin
   else if FileExists('C:\Program Files (x86)\TURZX\TURZX.exe') then
     Result := 'C:\Program Files (x86)\TURZX'
   else if FileExists('C:\TURZX\TURZX.exe') then
-    Result := 'C:\TURZX'
-  else if FileExists(ExpandConstant('{userdocs}') + '\Universal-Screen-Themes\TURZX-V3.1.0-ENG\TURZX.exe') then
-    Result := ExpandConstant('{userdocs}') + '\Universal-Screen-Themes\TURZX-V3.1.0-ENG';
+    Result := 'C:\TURZX';
 end;
 
 // ---------------------------------------------------------------------------
@@ -161,8 +154,8 @@ begin
 
   if not IsDotNet48Installed() then
   begin
-    if MsgBox('.NET Framework 4.8 is not installed.' #13#10 #13#10
-              'TURZX and all TurzxPatcher components require .NET Framework 4.8.' #13#10
+    if MsgBox('.NET Framework 4.8 is not installed.' + #13#10#13#10 +
+              'TURZX and TurzxPatcher require .NET Framework 4.8.' + #13#10 +
               'Do you want to open the download page now?',
               mbConfirmation, MB_YESNO) = IDYES then
     begin
@@ -183,23 +176,42 @@ begin
 
   TurzxDirPage := CreateInputDirPage(wpSelectDir,
     'Select TURZX Installation Directory',
-    'TurzxPatcher.exe and the patches\ folder must be placed inside your TURZX installation directory (where TURZX.exe is located).',
+    'TurzxPatcher.exe must be placed inside your TURZX installation directory (where TURZX.exe is located).',
     'TURZX installation directory:',
     False,
     '');
   TurzxDirPage.Add('');
   TurzxDirPage.Values[0] := detectedDir;
 
-  // Display type selection page (after TURZX dir, before components)
+  // Display type selection page (after TURZX dir)
   DisplayTypePage := CreateInputOptionPage(TurzxDirPage.ID,
     'Select Display Type',
     'Choose your display type to configure TurzxPatcher correctly.',
     'Which display are you using?',
     True,
     False);
-  DisplayTypePage.Add('Lian Li 8.8" Universal Screen (A088) — applies display patch + loads plugins');
-  DisplayTypePage.Add('Natively supported TURZX display — skips display patch, loads plugins only (e.g. custom sensors)');
+  DisplayTypePage.Add('Lian Li 8.8" Universal Screen (A088) - applies display patch + loads plugins');
+  DisplayTypePage.Add('Natively supported TURZX display - skips display patch, loads plugins only (e.g. custom sensors)');
   DisplayTypePage.SelectedValueIndex := 0;  // Default: A088
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  dir: String;
+begin
+  Result := True;
+  if CurPageID = TurzxDirPage.ID then
+  begin
+    dir := TurzxDirPage.Values[0];
+    if not FileExists(AddBackslash(dir) + 'TURZX.exe') then
+    begin
+      MsgBox('TURZX.exe was not found in:' + #13#10 + dir + #13#10#13#10 +
+             'Please select your TURZX installation directory (the folder containing TURZX.exe).',
+             mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+  end;
 end;
 
 // Returns '--no-a088' if the user selected a natively supported display,
@@ -222,7 +234,7 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  // Skip the default Program Files directory page — we use our custom TURZX dir page
+  // Skip the default Program Files directory page - we use our custom TURZX dir page
   if PageID = wpSelectDir then
     Result := True
   else
@@ -245,7 +257,7 @@ begin
 end;
 
 // ---------------------------------------------------------------------------
-// Autostart (HKCU Run) management
+// Install directory registry + autostart (HKCU Run) management
 // ---------------------------------------------------------------------------
 procedure CurStepChanged(CurStep: TSetupStep);
 var
@@ -254,6 +266,10 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
+    // Store the TURZX/Patcher directory for other tools (e.g. TurzxSensorBridge)
+    RegWriteStringValue(HKCU, 'Software\TurzxPatcher', 'InstallDir', GetTurzxDir(''));
+    RegWriteStringValue(HKLM, 'Software\TurzxPatcher', 'InstallDir', GetTurzxDir(''));
+
     if WizardIsTaskSelected('autostart') then
     begin
       a088Flag := GetA088Flag('');
@@ -271,6 +287,15 @@ begin
   if CurUninstallStep = usPostUninstall then
   begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'TurzxPatcher');
-    RegDeleteKeyIfEmpty(HKCU, 'Software\TurzxPatcher');
+    if RegKeyExists(HKCU, 'Software\TurzxPatcher') then
+    begin
+      RegDeleteValue(HKCU, 'Software\TurzxPatcher', 'InstallDir');
+      RegDeleteKeyIfEmpty(HKCU, 'Software\TurzxPatcher');
+    end;
+    if RegKeyExists(HKLM, 'Software\TurzxPatcher') then
+    begin
+      RegDeleteValue(HKLM, 'Software\TurzxPatcher', 'InstallDir');
+      RegDeleteKeyIfEmpty(HKLM, 'Software\TurzxPatcher');
+    end;
   end;
 end;

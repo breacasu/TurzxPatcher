@@ -32,25 +32,22 @@ That's where TurzxPatcher comes in: it patches the device detection at runtime �
 
 ## Installation
 
-### Option A: Combined Installer (recommended)
+### Option A: Standalone Installer (recommended)
 
-Download `TurzxPatcherSetup-*.exe` from the [TurzxSensorBridge releases page](https://github.com/breacasu/TurzxSensorBridge/releases). The installer bundles TurzxPatcher + TurzxSensorBridge together:
+Download `TurzxPatcherSetup-*.exe` from the [TurzxPatcher releases page](https://github.com/breacasu/TurzxPatcher/releases). The installer installs TurzxPatcher only; custom sensors and their configuration UI are installed separately via the [TurzxSensorBridge installer](https://github.com/breacasu/TurzxSensorBridge/releases):
 
-- Auto-detects your TURZX installation directory (or you can browse)
-- Copies TurzxPatcher and all plugins (including sensor support) into the TURZX directory
-- Installs SensorConfig with a Start Menu shortcut
-- Optionally offers a Windows autostart entry
+- Auto-detects your TURZX installation directory (or lets you browse for it)
+- Validates that `TURZX.exe` exists in the selected directory
+- Lets you choose between the Lian Li 8.8" A088 display and a natively supported TURZX display (`--no-a088`)
+- Copies TurzxPatcher into the TURZX directory
+- Optionally creates a desktop shortcut and a Windows autostart entry
+- Stores the installation directory under `Software\TurzxPatcher\InstallDir` so the TurzxSensorBridge installer can detect it automatically
 
-### Option B: Standalone (TurzxPatcher only)
+After installing TurzxPatcher, run the `TurzxSensorBridgeSetup-*.exe` installer to add custom sensor support and SensorConfig.
 
-Download `TurzxPatcher-*.zip` from the [TurzxPatcher releases page](https://github.com/breacasu/TurzxPatcher/releases) if you only need the display patch without custom sensor support:
+### Option B: Manual (from source)
 
-1. Extract `TurzxPatcher.exe` into the folder where `TURZX.exe` lives.
-2. Run `TurzxPatcher.exe` as Administrator (right-click → "Run as administrator").
-
-### Option C: Manual (from source)
-
-1. Copy `TurzxPatcher.exe` into the folder where `TURZX.exe` lives.
+1. Copy `TurzxPatcher.exe` (and optionally `TurzxPatcher.exe.config`) into the folder where `TURZX.exe` lives.
 2. Run `TurzxPatcher.exe` as Administrator (right-click → "Run as administrator").
 
 That's it — the patcher detects the display, applies the patches, and launches the TURZX editor.
@@ -123,6 +120,9 @@ Want to develop your own plugin? See [TECHNICAL.md](TECHNICAL.md) for the plugin
 ### v2.4.1 (current)
 - Autostart and normal launches now request administrator rights automatically
 - Added a conditional, single-attempt resume recovery that leaves active `Run`/`Stop` monitors untouched
+- Standalone TurzxPatcher installer (`TurzxPatcherSetup-*.exe`); TurzxSensorBridge now has its own separate installer
+- Installer stores the TURZX directory under `Software\TurzxPatcher\InstallDir` for other tools
+- Updated application icon
 
 ### v2.4.0
 - Added `--no-a088` flag for users with natively supported TURZX displays who only need plugin support (e.g. custom sensors via TurzxSensorBridge)

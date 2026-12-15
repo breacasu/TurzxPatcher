@@ -199,6 +199,16 @@ dotnet build src\TurzxPatcher.csproj -c Release
 
 Output: `src\bin\Release\net48\TurzxPatcher.exe`
 
+To build the standalone installer (requires [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
+```
+
+Output: `installer\output\TurzxPatcherSetup-<version>.exe`.
+
+The installer installs TurzxPatcher only and writes `InstallDir` under `HKCU\Software\TurzxPatcher` and `HKLM\Software\TurzxPatcher` so the separate TurzxSensorBridge installer can locate the TURZX directory.
+
 ### Project Structure
 
 ```
@@ -213,7 +223,7 @@ TurzxPatcher/
 │   └── Plugins/
 │       └── ITurzxPatch.cs     # Plugin interface (shared with plugins)
 ├── installer/
-│   ├── TurzxPatcher.iss      # Inno Setup script (combined TurzxPatcher + TurzxSensorBridge)
+│   ├── TurzxPatcher.iss      # Inno Setup script (standalone TurzxPatcher installer)
 │   └── build.ps1             # Build + stage + compile pipeline
 ├── docs/
 │   └── IMPLEMENTATION_PLAN.md

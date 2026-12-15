@@ -22,6 +22,9 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress --yes
+
       - name: Extract version from tag
         id: version
         shell: pwsh
@@ -34,24 +37,22 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           Write-Host "Version: $version"
 
-      - name: Build TurzxPatcher
-        run: dotnet build src\TurzxPatcher.csproj -c Release
-
-      - name: Run admin launch smoke test
+      - name: Build and compile installer
         shell: pwsh
         run: |
-          dotnet build tests\AdminLaunchTests.csproj -c Release
+          powershell -ExecutionPolicy Bypass -File installer\build.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & tests\RunSmokeTest.ps1 -TimeoutSeconds 30
 
-      - name: Package TurzxPatcher
+      - name: Verify installer output
         shell: pwsh
         run: |
-          $staging = "staging"
-          New-Item -ItemType Directory -Path $staging -Force | Out-Null
-          Copy-Item "src\bin\Release\net48\TurzxPatcher.exe" $staging
-          Copy-Item "src\bin\Release\net48\TurzxPatcher.exe.config" $staging -ErrorAction SilentlyContinue
-          Compress-Archive -Path "$staging\*" -DestinationPath "TurzxPatcher-${{ steps.version.outputs.version }}.zip"
+          $expected = "installer\output\TurzxPatcherSetup-${{ steps.version.outputs.version }}.exe"
+          if (-not (Test-Path $expected)) {
+            Write-Error "Expected installer not found: $expected (check AppVersion in installer\TurzxPatcher.iss)"
+            exit 1
+          }
+          $installer = Get-Item $expected
+          Write-Host "Installer: $($installer.FullName) ($([Math]::Round($installer.Length/1MB, 2)) MB)"
 
       - name: Create GitHub Release
         shell: pwsh
@@ -59,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $version = "${{ steps.version.outputs.version }}"
-          $artifact = "TurzxPatcher-$version.zip"
+          $artifact = "installer\output\TurzxPatcherSetup-$version.exe"
 
           # Extract release notes from README.md Version History section
           $readme = Get-Content "README.md" -Raw
