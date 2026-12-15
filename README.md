@@ -117,7 +117,12 @@ Want to develop your own plugin? See [TECHNICAL.md](TECHNICAL.md) for the plugin
 
 ## Version History
 
-### v2.4.1 (current)
+### v2.4.2 (current)
+- A088 display recognition now adds a missing `VID_1CBE&PID_A088` device template (cloned from the 8.8" 480x1920 template) when newer TURZX builds no longer ship one
+- Added a Start Menu shortcut for TurzxPatcher
+- Fixed application icon transparency (no more white corners on desktop/taskbar shortcuts)
+
+### v2.4.1
 - Autostart and normal launches now request administrator rights automatically
 - Added a conditional, single-attempt resume recovery that leaves active `Run`/`Stop` monitors untouched
 - Standalone TurzxPatcher installer (`TurzxPatcherSetup-*.exe`); TurzxSensorBridge now has its own separate installer

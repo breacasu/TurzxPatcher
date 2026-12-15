@@ -12,12 +12,13 @@ TURZX V4.2.1.3 does not recognize the A088 display (VID_1CBE&PID_A088) because:
 4. TURZX reads its **base directory from `Environment.CommandLine`**, which breaks when the application is launched from a different location (e.g., a helper EXE in a temp folder).
 5. Theme files (`.turtheme`) reference **specific assembly versions** of `UsbMonitorL` — if the version doesn't match, deserialization throws `FileNotFoundException`.
 6. WPF's `Application.ResourceAssembly` defaults to `Assembly.GetEntryAssembly()`, which returns `null` or the wrong assembly when TURZX isn't the entry assembly, causing `ResourceDictionary.Source` errors.
+7. Newer TURZX builds (V4.2.1.3, 2026-06-29) no longer ship an A088 device template in `UsbMonitorL.Version.ScreenDevs`. Device enumeration therefore returns 0 devices even when `USB\VID_1CBE&PID_A088` is present and healthy with the WinUSB driver.
 
 ## Solution
 
 `TurzxPatcher.exe` is a **.NET Framework 4.8 x64** console application that:
 
-1. **Patches A088 template `res`** to `4801920` at runtime via reflection.
+1. **Finds the A088 template and patches its `res`** to `4801920` at runtime via reflection. If the template is missing, it clones the existing 8.8-inch template (`VID_1CBE&PID_0088`, `name="88inch"`) and adds it to `Version.ScreenDevs` as `VID_1CBE&PID_A088`.
 2. **Fixes width/height values** — swaps from 1920x480 (landscape) to 480x1920 (portrait).
 3. **Sets IsPotrit to True** — tells TURZX the display is mounted in portrait orientation.
 4. **Fixes the base directory** by restarting itself from the TURZX directory as a new process, so `Environment.CommandLine` points to the correct location.
@@ -60,6 +61,8 @@ The A088 device template contains these key properties:
 | `dev_code` | `VID_1CBE&PID_A088` | Unchanged | Device identification |
 | `name` | `8.8" Lian Li WinUSB` | Unchanged | Display name |
 
+When the A088 entry is missing from `Version.ScreenDevs`, the patcher clones the `VID_1CBE&PID_0088` 8.8-inch 207LCD template (`res=4801920`, `480x1920`, `IsPotrit=True`, `Is207Lcd=True`, `DesktopMode=True`, `name="88inch"`), assigns `dev_code="VID_1CBE&PID_A088"`, clears `SN`/`pnpId`/`PortName`, and adds it to the list before TURZX enumerates devices.
+
 ## Runtime Patches Applied
 
 | Patch | Technique | Purpose |
@@ -83,7 +86,7 @@ The A088 device template contains these key properties:
 5. Worker loads TURZX.exe via Assembly.LoadFrom
 6. Worker sets up AssemblyResolve handler
 7. Worker fixes GetEntryAssembly() via AppDomainManager
-8. Worker patches A088 device template:
+8. Worker patches A088 device template (or adds it from the 8.8-inch template if missing):
    - Sets res = "4801920"
    - Swaps width/height to 480x1920
    - Sets IsPotrit = True
@@ -166,7 +169,7 @@ TurzxPatcher acquires a system-wide mutex (`Global\TurzxHostActive`) on startup,
 The patcher includes comprehensive debug output. When you start TURZX with the patcher, you'll see:
 
 ```
-Found A088 device template
+Found A088 device template   (or: No A088 device template found; added A088 template cloned from 8.8-inch template)
 Device template properties:
   DesktopMode: False
   RamStorage: False

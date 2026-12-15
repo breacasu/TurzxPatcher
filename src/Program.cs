@@ -708,24 +708,42 @@ namespace TurzxPatcher
 
         static bool PatchA088Device(Assembly asm)
         {
-            bool found = false;
             bool succeeded = true;
+            const string A088Code = "VID_1CBE&PID_A088";
+            const string TemplateCode = "VID_1CBE&PID_0088";
 
             try
             {
                 var verType = asm.GetType("UsbMonitorL.Version");
+                if (verType == null)
+                {
+                    Console.WriteLine("Patch failed: UsbMonitorL.Version not found");
+                    return false;
+                }
+
                 var sdProp = verType.GetProperty("ScreenDevs",
                     BindingFlags.Static | BindingFlags.Public);
-                var sdList = sdProp.GetValue(null) as System.Collections.IList;
-
-                foreach (var sd in sdList)
+                if (sdProp == null)
                 {
-                    Type sdType;
+                    Console.WriteLine("Patch failed: Version.ScreenDevs not found");
+                    return false;
+                }
+
+                var sdList = sdProp.GetValue(null) as System.Collections.IList;
+                if (sdList == null)
+                {
+                    Console.WriteLine("Patch failed: Version.ScreenDevs is null");
+                    return false;
+                }
+
+                object sd = null;
+                object template = null;
+                foreach (var candidate in sdList)
+                {
                     string dc;
                     try
                     {
-                        sdType = sd.GetType();
-                        dc = sdType.GetProperty("dev_code").GetValue(sd) as string;
+                        dc = candidate.GetType().GetProperty("dev_code")?.GetValue(candidate) as string;
                     }
                     catch (Exception deviceEx)
                     {
@@ -733,144 +751,216 @@ namespace TurzxPatcher
                         continue;
                     }
 
-                    if (dc != "VID_1CBE&PID_A088")
-                        continue;
+                    if (string.Equals(dc, A088Code, StringComparison.OrdinalIgnoreCase))
+                    {
+                        sd = candidate;
+                        break;
+                    }
 
-                    found = true;
+                    if (string.Equals(dc, TemplateCode, StringComparison.OrdinalIgnoreCase))
+                        template = candidate;
+                }
+
+                if (sd == null)
+                {
+                    // Newer TURZX builds no longer ship a template for the A088 PID.
+                    // Clone the 8.8-inch 480x1920 template and register the A088 hardware ID
+                    // so device enumeration (WMI/LibUsb) can match the attached display again.
+                    if (template != null)
+                    {
+                        var cloneable = template as ICloneable;
+                        sd = cloneable != null
+                            ? cloneable.Clone()
+                            : template.GetType()
+                                .GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)
+                                ?.Invoke(template, null);
+                    }
+
+                    if (sd == null)
+                    {
+                        var newSdType = asm.GetType("UsbMonitorL.ScreenDev");
+                        if (newSdType == null)
+                        {
+                            Console.WriteLine("Patch failed: UsbMonitorL.ScreenDev not found");
+                            return false;
+                        }
+                        sd = Activator.CreateInstance(newSdType);
+                    }
+
+                    if (sd == null)
+                    {
+                        Console.WriteLine("Patch failed: could not create A088 device template");
+                        return false;
+                    }
+
+                    var newDeviceType = sd.GetType();
+                    SetPropertyIfExists(newDeviceType, sd, "dev_code", A088Code);
+                    SetPropertyIfExists(newDeviceType, sd, "name", "88inch");
+                    SetPropertyIfExists(newDeviceType, sd, "res", "4801920");
+                    SetPropertyIfExists(newDeviceType, sd, "width", 480);
+                    SetPropertyIfExists(newDeviceType, sd, "height", 1920);
+                    SetPropertyIfExists(newDeviceType, sd, "IsPotrit", true);
+                    SetPropertyIfExists(newDeviceType, sd, "Is207Lcd", true);
+                    SetPropertyIfExists(newDeviceType, sd, "DesktopMode", true);
+                    SetPropertyIfExists(newDeviceType, sd, "SN", null);
+                    SetPropertyIfExists(newDeviceType, sd, "pnpId", null);
+                    SetPropertyIfExists(newDeviceType, sd, "PortName", null);
+                    sdList.Add(sd);
+
+                    Console.WriteLine(template != null
+                        ? "No A088 device template found; added A088 template cloned from 8.8-inch template"
+                        : "No A088 device template found; added new A088 template");
+                }
+                else
+                {
                     Console.WriteLine("Found A088 device template");
-                    Console.WriteLine("Device template properties:");
-                    try
-                    {
-                        var props = sdType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-                        foreach (var prop in props)
-                        {
-                            try
-                            {
-                                Console.WriteLine($"  {prop.Name}: {prop.GetValue(sd)}");
-                            }
-                            catch { }
-                        }
-                    }
-                    catch (Exception propsEx)
-                    {
-                        Console.WriteLine("Failed to inspect device properties: " + propsEx.Message);
-                    }
+                }
 
-                    var resProp = sdType.GetProperty("res");
-                    try
-                    {
-                        if (resProp == null)
-                            throw new InvalidOperationException("res property not found");
-
-                        resProp.SetValue(sd, "4801920");
-                        Console.WriteLine("Patched A088 -> res=4801920");
-                    }
-                    catch (Exception resEx)
-                    {
-                        succeeded = false;
-                        Console.WriteLine($"Failed to set resolution: {resEx.Message}");
-                    }
-
-                    var widthProp = sdType.GetProperty("width");
-                    var heightProp = sdType.GetProperty("height");
-                    if (widthProp != null && heightProp != null)
-                    {
-                        try
-                        {
-                            var currentWidth = widthProp.GetValue(sd);
-                            var currentHeight = heightProp.GetValue(sd);
-                            Console.WriteLine($"Current dimensions: width={currentWidth}, height={currentHeight}");
-
-                            if (currentWidth.ToString() != "480" || currentHeight.ToString() != "1920")
-                            {
-                                widthProp.SetValue(sd, 480);
-                                heightProp.SetValue(sd, 1920);
-                                Console.WriteLine("Fixed dimensions: width=480, height=1920 (portrait)");
-                            }
-                        }
-                        catch (Exception dimEx)
-                        {
-                            succeeded = false;
-                            Console.WriteLine($"Failed to read or set dimensions: {dimEx.Message}");
-                        }
-                    }
-                    else
-                    {
-                        succeeded = false;
-                        Console.WriteLine("Width/Height properties not found");
-                    }
-
-                    var isPotritProp = sdType.GetProperty("IsPotrit");
-                    if (isPotritProp != null)
-                    {
-                        try
-                        {
-                            if (isPotritProp.GetValue(sd).ToString() != "True")
-                            {
-                                isPotritProp.SetValue(sd, true);
-                                Console.WriteLine("Set IsPotrit to True (portrait mode)");
-                            }
-                        }
-                        catch (Exception potritEx)
-                        {
-                            succeeded = false;
-                            Console.WriteLine($"Failed to set IsPotrit: {potritEx.Message}");
-                        }
-                    }
-                    else
-                    {
-                        succeeded = false;
-                        Console.WriteLine("IsPotrit property not found");
-                    }
-
-                    var bgProps = new List<PropertyInfo>();
-                    try
-                    {
-                        bgProps = sdType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                            .Where(p => p.Name.ToLower().Contains("background") || p.Name.ToLower().Contains("bg"))
-                            .ToList();
-                    }
-                    catch (Exception bgEx)
-                    {
-                        Console.WriteLine("Failed to inspect background properties: " + bgEx.Message);
-                    }
-
-                    if (bgProps.Any())
-                        Console.WriteLine("Found background-related properties:");
-                    else
-                        Console.WriteLine("No background-related properties found in device template");
-
-                    foreach (var prop in bgProps)
+                var sdType = sd.GetType();
+                Console.WriteLine("Device template properties:");
+                try
+                {
+                    var props = sdType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+                    foreach (var prop in props)
                     {
                         try
                         {
                             Console.WriteLine($"  {prop.Name}: {prop.GetValue(sd)}");
-                            if (prop.Name.ToLower().Contains("rotation") || prop.Name.ToLower().Contains("rotate"))
-                            {
-                                try
-                                {
-                                    prop.SetValue(sd, -90);
-                                    Console.WriteLine($"Set {prop.Name} to -90 (90 degrees counter-clockwise)");
-                                }
-                                catch (Exception rotateEx)
-                                {
-                                    succeeded = false;
-                                    Console.WriteLine($"Failed to set rotation: {rotateEx.Message}");
-                                }
-                            }
                         }
                         catch { }
                     }
-
-                    break;
+                }
+                catch (Exception propsEx)
+                {
+                    Console.WriteLine("Failed to inspect device properties: " + propsEx.Message);
                 }
 
-                return found && succeeded;
+                var resProp = sdType.GetProperty("res");
+                try
+                {
+                    if (resProp == null)
+                        throw new InvalidOperationException("res property not found");
+
+                    resProp.SetValue(sd, "4801920");
+                    Console.WriteLine("Patched A088 -> res=4801920");
+                }
+                catch (Exception resEx)
+                {
+                    succeeded = false;
+                    Console.WriteLine($"Failed to set resolution: {resEx.Message}");
+                }
+
+                var widthProp = sdType.GetProperty("width");
+                var heightProp = sdType.GetProperty("height");
+                if (widthProp != null && heightProp != null)
+                {
+                    try
+                    {
+                        var currentWidth = widthProp.GetValue(sd);
+                        var currentHeight = heightProp.GetValue(sd);
+                        Console.WriteLine($"Current dimensions: width={currentWidth}, height={currentHeight}");
+
+                        if (currentWidth.ToString() != "480" || currentHeight.ToString() != "1920")
+                        {
+                            widthProp.SetValue(sd, 480);
+                            heightProp.SetValue(sd, 1920);
+                            Console.WriteLine("Fixed dimensions: width=480, height=1920 (portrait)");
+                        }
+                    }
+                    catch (Exception dimEx)
+                    {
+                        succeeded = false;
+                        Console.WriteLine($"Failed to read or set dimensions: {dimEx.Message}");
+                    }
+                }
+                else
+                {
+                    succeeded = false;
+                    Console.WriteLine("Width/Height properties not found");
+                }
+
+                var isPotritProp = sdType.GetProperty("IsPotrit");
+                if (isPotritProp != null)
+                {
+                    try
+                    {
+                        if (isPotritProp.GetValue(sd).ToString() != "True")
+                        {
+                            isPotritProp.SetValue(sd, true);
+                            Console.WriteLine("Set IsPotrit to True (portrait mode)");
+                        }
+                    }
+                    catch (Exception potritEx)
+                    {
+                        succeeded = false;
+                        Console.WriteLine($"Failed to set IsPotrit: {potritEx.Message}");
+                    }
+                }
+                else
+                {
+                    succeeded = false;
+                    Console.WriteLine("IsPotrit property not found");
+                }
+
+                var bgProps = new List<PropertyInfo>();
+                try
+                {
+                    bgProps = sdType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                        .Where(p => p.Name.ToLower().Contains("background") || p.Name.ToLower().Contains("bg"))
+                        .ToList();
+                }
+                catch (Exception bgEx)
+                {
+                    Console.WriteLine("Failed to inspect background properties: " + bgEx.Message);
+                }
+
+                if (bgProps.Any())
+                    Console.WriteLine("Found background-related properties:");
+                else
+                    Console.WriteLine("No background-related properties found in device template");
+
+                foreach (var prop in bgProps)
+                {
+                    try
+                    {
+                        Console.WriteLine($"  {prop.Name}: {prop.GetValue(sd)}");
+                        if (prop.Name.ToLower().Contains("rotation") || prop.Name.ToLower().Contains("rotate"))
+                        {
+                            try
+                            {
+                                prop.SetValue(sd, -90);
+                                Console.WriteLine($"Set {prop.Name} to -90 (90 degrees counter-clockwise)");
+                            }
+                            catch (Exception rotateEx)
+                            {
+                                succeeded = false;
+                                Console.WriteLine($"Failed to set rotation: {rotateEx.Message}");
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                return succeeded;
             }
             catch (Exception ex)
             {
                 Console.WriteLine("Patch failed: " + ex.Message);
                 return false;
+            }
+        }
+
+        static void SetPropertyIfExists(Type type, object target, string name, object value)
+        {
+            try
+            {
+                var prop = type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+                if (prop != null && prop.CanWrite)
+                    prop.SetValue(target, value);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Failed to set {name}: {ex.Message}");
             }
         }
 

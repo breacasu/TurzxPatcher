@@ -13,7 +13,7 @@
 ;   - Display type selection (Lian Li 8.8" A088 vs natively supported display)
 ;   - .NET Framework 4.8 check
 ;   - Admin privileges required
-;   - Optional Desktop shortcut for TurzxPatcher
+;   - Start Menu and optional Desktop shortcut for TurzxPatcher
 ;   - Optional Windows autostart (with correct flags based on display type)
 ;   - Stores the installation directory for other tools (e.g. TurzxSensorBridge)
 ;
@@ -23,7 +23,8 @@
 
 [Setup]
 AppName=TurzxPatcher
-AppVersion=2.4.1
+AppVersion=2.4.2
+VersionInfoVersion=2.4.2
 AppPublisher=breacasu
 AppPublisherURL=https://github.com/breacasu
 AppSupportURL=https://github.com/breacasu/TurzxPatcher/issues
@@ -40,6 +41,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 WizardStyle=modern
 DisableProgramGroupPage=no
+ChangesAssociations=yes
+SetupIconFile=..\src\icon.ico
 UninstallDisplayIcon={code:GetTurzxDir}\TurzxPatcher.exe
 
 [Languages]
@@ -56,6 +59,8 @@ Source: "build\TurzxPatcher.exe";        DestDir: "{code:GetTurzxDir}"; Flags: i
 Source: "build\TurzxPatcher.exe.config"; DestDir: "{code:GetTurzxDir}"; Flags: ignoreversion onlyifdoesntexist
 
 [Icons]
+; Start Menu: TurzxPatcher (in TURZX dir) - with --no-a088 if sensor-only mode
+Name: "{group}\TurzxPatcher"; Filename: "{code:GetTurzxDir}\TurzxPatcher.exe"; Parameters: "{code:GetA088Flag}"
 Name: "{group}\Uninstall TurzxPatcher"; Filename: "{uninstallexe}"
 ; Desktop: TurzxPatcher (in TURZX dir) - with --no-a088 if sensor-only mode
 Name: "{commondesktop}\TurzxPatcher"; Filename: "{code:GetTurzxDir}\TurzxPatcher.exe"; Parameters: "{code:GetA088Flag}"; Tasks: desktopicon
